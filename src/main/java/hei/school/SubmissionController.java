@@ -8,7 +8,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.springframework.beans.factory.annotation.Autowired;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.SimpleMailMessage;
@@ -23,11 +24,17 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class SubmissionController {
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
+    private static final Logger logger = LoggerFactory.getLogger(SubmissionController.class);
 
-    @Autowired
-    private JavaMailSender mailSender;
+    private final JdbcTemplate jdbcTemplate;
+    private final JavaMailSender mailSender;
+    private final SmsSender smsSender;
+
+    public SubmissionController(JdbcTemplate jdbcTemplate, JavaMailSender mailSender, SmsSender smsSender) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.mailSender = mailSender;
+        this.smsSender = smsSender;
+    }
 
     @PostMapping("/exercises/{id}/submissions")
     public ResponseEntity<?> submit(@PathVariable long id, @RequestBody Map<String, Object> body) {
@@ -167,6 +174,16 @@ public class SubmissionController {
         message.setText(text);
         mailSender.send(message);
         System.out.println("Email de note envoyé à " + row.get("email"));
+
+        String phoneNumber = (String) row.get("phone");
+        if (phoneNumber != null && !phoneNumber.isBlank()) {
+            String sms = "Votre note pour « " + title + " » est disponible : " + calculatedGrade.grade() + "/20.";
+            try {
+                smsSender.send(phoneNumber, sms);
+            } catch (RuntimeException exception) {
+                logger.error("Échec de l'envoi du SMS de note à {}", phoneNumber, exception);
+            }
+        }
 
         Map<String, Object> result = new HashMap<>();
         result.put("id", id);
